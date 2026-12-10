@@ -67,7 +67,7 @@ $sent = mail($TO, $subject, $body, implode("\r\n", $headers), "-f$FROM");
 
 // Jede Anfrage zusätzlich speichern – auch wenn der Mailversand scheitert, geht nichts verloren.
 // Datei liegt außerhalb der Website (<Webspace>/private), wird von Deployments nicht angefasst.
-$logDir = dirname(__DIR__, 3) . '/private';
+$logDir = dirname(__DIR__, 2) . '/private';
 if (is_dir($logDir) && is_writable($logDir)) {
   $logFile = $logDir . '/kontakt-anfragen.csv';
   $isNew = !is_file($logFile);
