@@ -64,5 +64,24 @@ $headers = [
 $subject = '=?UTF-8?B?' . base64_encode("$SUBJECT: $topic") . '?=';
 
 $sent = mail($TO, $subject, $body, implode("\r\n", $headers), "-f$FROM");
+
+// Jede Anfrage zusätzlich speichern – auch wenn der Mailversand scheitert, geht nichts verloren.
+// Datei liegt außerhalb der Website (<Webspace>/private), wird von Deployments nicht angefasst.
+$logDir = dirname(__DIR__, 3) . '/private';
+if (is_dir($logDir) && is_writable($logDir)) {
+  $logFile = $logDir . '/kontakt-anfragen.csv';
+  $isNew = !is_file($logFile);
+  if ($fh = @fopen($logFile, 'a')) {
+    if (flock($fh, LOCK_EX)) {
+      if ($isNew) { fwrite($fh, "\xEF\xBB\xBF"); fputcsv($fh, ['Datum', 'Name', 'Firma', 'E-Mail', 'Thema', 'Nachricht', 'Mail versendet'], ';'); }
+      $safe = fn(string $v): string => preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v; // keine Formeln in Excel
+      fputcsv($fh, array_map($safe, [date('d.m.Y H:i'), $name, $company, $email, $topic, $message, $sent ? 'ja' : 'NEIN']), ';');
+      flock($fh, LOCK_UN);
+    }
+    fclose($fh);
+  }
+}
+if (!$sent) error_log("dieneue contact: mail() fehlgeschlagen für Anfrage von $email");
+
 if (!$sent) fail('send', 500);
 echo json_encode(['ok' => true]);
