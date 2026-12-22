@@ -67,6 +67,18 @@ if (count($hits) >= 5) fail('rate', 429);
 $hits[] = time();
 @file_put_contents($bucket, implode("\n", $hits));
 
+// Spamfilter. Treffer werden nicht gemailt, aber in der CSV mit Grund markiert, damit nichts verloren geht.
+// Echte Besucher sehen eine Fehlermeldung und können die Nachricht ändern oder direkt mailen.
+$raw  = implode(' ', array_map(fn($k) => (string)($_POST[$k] ?? ''), ['name', 'company', 'message']));
+$secs = $_POST['_t'] ?? null; // Sekunden seit Seitenaufruf, setzt das Skript im Formular
+$spam = match (true) {
+  (bool)preg_match('~https?://|www\.|\[url~i', $raw)      => 'Link',
+  mb_strtolower($company) === 'google'                    => 'Firma google',
+  $topic === ''                                           => 'kein Thema',      // das echte Formular schickt immer eins mit
+  !is_numeric($secs) || (int)$secs < 3                    => 'zu schnell',      // Bots ohne Browser oder Absenden in unter 3 s
+  default                                                 => null,
+};
+
 $body = implode("\n", [
   "Name:    $name",
   "Firma:   $company",
@@ -88,7 +100,7 @@ $headers = [
 ];
 $subject = '=?UTF-8?B?' . base64_encode("$SUBJECT: $topic") . '?=';
 
-$sent = mail($TO, $subject, $body, implode("\r\n", $headers), "-f$FROM");
+$sent = $spam === null && mail($TO, $subject, $body, implode("\r\n", $headers), "-f$FROM");
 
 // Jede Anfrage zusätzlich speichern – auch wenn der Mailversand scheitert, geht nichts verloren.
 // Datei liegt außerhalb der Website (<Webspace>/private), wird von Deployments nicht angefasst.
@@ -98,12 +110,13 @@ if (is_dir($logDir) && is_writable($logDir)) {
     if (flock($fh, LOCK_EX)) {
       if ($isNew) { fwrite($fh, "\xEF\xBB\xBF"); fputcsv($fh, ['Datum', 'Name', 'Firma', 'E-Mail', 'Thema', 'Nachricht', 'Mail versendet'], ';'); }
       $safe = fn(string $v): string => preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v; // keine Formeln in Excel
-      fputcsv($fh, array_map($safe, [date('d.m.Y H:i'), $name, $company, $email, $topic, $message, $sent ? 'ja' : 'NEIN']), ';');
+      fputcsv($fh, array_map($safe, [date('d.m.Y H:i'), $name, $company, $email, $topic, $message, $spam !== null ? "SPAM ($spam)" : ($sent ? 'ja' : 'NEIN')]), ';');
       flock($fh, LOCK_UN);
     }
     fclose($fh);
   }
 }
+if ($spam !== null) fail($spam === 'Link' ? 'links' : 'spam', 422);
 if (!$sent) error_log("dieneue contact: mail() fehlgeschlagen für Anfrage von $email");
 
 if (!$sent) fail('send', 500);

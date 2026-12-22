@@ -11,8 +11,8 @@ const FORM_ENDPOINT = '/api/contact.php';
 const EMAIL = 'info@dieneue.social';
 const PHONE = '+49 176 843 93190';
 const L = de
-  ? { h: 'Was kann ich für deine Firma tun?', lede: 'Eine Mail oder ein Anruf reicht. Innerhalb von 24 Stunden sage ich dir, ob und wie ich helfen kann.', name: 'Name', company: 'Firma (optional)', email: 'E-Mail', topic: 'Worum geht es?', topics: ['KI im Unternehmen', 'Marketing-Management', 'Social Media & Paid Ads', 'Website', 'Etwas anderes'], msg: 'Dein Problem in zwei, drei Sätzen', send: 'Abschicken', sent: 'Danke – ich melde mich innerhalb von 24 Stunden.', err: 'Das hat nicht geklappt. Schreib mir bitte direkt an', direct: 'Oder direkt', privacy: 'Deine Angaben nutze ich nur, um dir zu antworten. Details in der', privacyLink: 'Datenschutzerklärung', privacyHref: '/datenschutz' }
-  : { h: 'What can I do for your company?', lede: 'An email or a call is enough. Within 24 hours I’ll tell you whether and how I can help.', name: 'Name', company: 'Company (optional)', email: 'Email', topic: 'What is it about?', topics: ['AI in the company', 'Marketing management', 'Social media & paid ads', 'Website', 'Something else'], msg: 'Your problem in two or three sentences', send: 'Send', sent: 'Thanks – I’ll get back to you within 24 hours.', err: 'That didn’t work. Please email me directly at', direct: 'Or directly', privacy: 'I use your details only to reply to you. Details in the', privacyLink: 'privacy policy', privacyHref: '/en/privacy' };
+  ? { h: 'Was kann ich für deine Firma tun?', lede: 'Eine Mail oder ein Anruf reicht. Innerhalb von 24 Stunden sage ich dir, ob und wie ich helfen kann.', name: 'Name', company: 'Firma (optional)', email: 'E-Mail', topic: 'Worum geht es?', topics: ['KI im Unternehmen', 'Marketing-Management', 'Social Media & Paid Ads', 'Website', 'Etwas anderes'], msg: 'Dein Problem in zwei, drei Sätzen', send: 'Abschicken', sent: 'Danke – ich melde mich innerhalb von 24 Stunden.', err: 'Das hat nicht geklappt. Schreib mir bitte direkt an', errLinks: 'Bitte ohne Links: Nimm http://, https:// und www. aus deinem Text und schick ihn noch mal ab. Das hält Spam draußen.', direct: 'Oder direkt', privacy: 'Deine Angaben nutze ich nur, um dir zu antworten. Details in der', privacyLink: 'Datenschutzerklärung', privacyHref: '/datenschutz' }
+  : { h: 'What can I do for your company?', lede: 'An email or a call is enough. Within 24 hours I’ll tell you whether and how I can help.', name: 'Name', company: 'Company (optional)', email: 'Email', topic: 'What is it about?', topics: ['AI in the company', 'Marketing management', 'Social media & paid ads', 'Website', 'Something else'], msg: 'Your problem in two or three sentences', send: 'Send', sent: 'Thanks – I’ll get back to you within 24 hours.', err: 'That didn’t work. Please email me directly at', errLinks: 'No links, please: remove http://, https:// and www. from your text and send it again. This keeps spam out.', direct: 'Or directly', privacy: 'I use your details only to reply to you. Details in the', privacyLink: 'privacy policy', privacyHref: '/en/privacy' };
 ---
 <section class="section">
   <div class="wrap grid-c">
@@ -27,7 +27,7 @@ const L = de
         <p class="mute">Chris Helmbrecht · Die Neue · München</p>
       </div>
     </div>
-    <form class="form" method="POST" action={FORM_ENDPOINT || undefined} data-endpoint={FORM_ENDPOINT} data-email={EMAIL} data-sent={L.sent} data-err={L.err}>
+    <form class="form" method="POST" action={FORM_ENDPOINT || undefined} data-endpoint={FORM_ENDPOINT} data-email={EMAIL} data-sent={L.sent} data-err={L.err} data-err-links={L.errLinks}>
       <label>{L.name}<input name="name" required autocomplete="name" /></label>
       <label>{L.company}<input name="company" autocomplete="organization" /></label>
       <label>{L.email}<input name="email" type="email" required autocomplete="email" /></label>
@@ -45,9 +45,11 @@ const L = de
 
 <script>
   document.querySelectorAll<HTMLFormElement>('form.form').forEach((f) => {
+    const opened = performance.now();
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const data = new FormData(f);
+      data.set('_t', String(Math.round((performance.now() - opened) / 1000)));
       const status = f.querySelector<HTMLElement>('.status')!;
       const endpoint = f.dataset.endpoint;
       if (!endpoint) {
@@ -57,6 +59,7 @@ const L = de
       }
       try {
         const r = await fetch(endpoint, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
+        if (r.status === 422 && (await r.json()).error === 'links') { status.textContent = f.dataset.errLinks!; return; }
         if (!r.ok) throw new Error();
         f.reset(); status.textContent = f.dataset.sent!;
       } catch {
