@@ -19,6 +19,31 @@ function fail(string $msg, int $code = 400): never {
   exit;
 }
 
+// Gespeicherte Anfragen nach 90 Tagen löschen (Datenschutzerklärung, Abschnitt 5). Läuft bei jedem Aufruf, auch bei Spam-Bots.
+// Zeilen ohne lesbares Datum (z. B. die Kopfzeile) bleiben stehen.
+function purge_old(string $file, int $days = 90): void {
+  if (!is_file($file) || !($fh = @fopen($file, 'r+'))) return;
+  if (flock($fh, LOCK_EX)) {
+    $limit = time() - $days * 86400;
+    $keep = fopen('php://temp', 'w+');
+    $removed = 0;
+    if (fread($fh, 3) === "\xEF\xBB\xBF") fwrite($keep, "\xEF\xBB\xBF"); else rewind($fh);
+    while (($row = fgetcsv($fh, null, ';', '"', '\\')) !== false) {
+      if ($row === [null]) continue;
+      $date = DateTime::createFromFormat('d.m.Y H:i', (string)$row[0]);
+      if ($date && $date->getTimestamp() < $limit) { $removed++; continue; }
+      fputcsv($keep, $row, ';', '"', '\\');
+    }
+    if ($removed) { rewind($keep); rewind($fh); ftruncate($fh, 0); stream_copy_to_stream($keep, $fh); fflush($fh); }
+    fclose($keep);
+    flock($fh, LOCK_UN);
+  }
+  fclose($fh);
+}
+$logDir  = dirname(__DIR__, 2) . '/private';
+$logFile = $logDir . '/kontakt-anfragen.csv';
+purge_old($logFile);
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('method', 405);
 if (!empty($_POST['_gotcha'])) { echo json_encode(['ok' => true]); exit; } // Bot: still "ok" zurückgeben
 
@@ -67,9 +92,7 @@ $sent = mail($TO, $subject, $body, implode("\r\n", $headers), "-f$FROM");
 
 // Jede Anfrage zusätzlich speichern – auch wenn der Mailversand scheitert, geht nichts verloren.
 // Datei liegt außerhalb der Website (<Webspace>/private), wird von Deployments nicht angefasst.
-$logDir = dirname(__DIR__, 2) . '/private';
 if (is_dir($logDir) && is_writable($logDir)) {
-  $logFile = $logDir . '/kontakt-anfragen.csv';
   $isNew = !is_file($logFile);
   if ($fh = @fopen($logFile, 'a')) {
     if (flock($fh, LOCK_EX)) {
